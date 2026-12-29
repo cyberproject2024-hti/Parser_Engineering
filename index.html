@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WearableParser — Browser Forensic Workbench</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-heading">
+      <h1>WearableParser — Forensic Smartwatch Evidence Analyser</h1>
+    </div>
+    <div class="topbar-controls">
+      <div class="status-group" aria-label="Application status">
+        <span id="active-case-pill" class="status-pill"><span class="status-icon" aria-hidden="true">●</span><span class="status-text">No active case</span></span>
+        <span id="engine-status-badge" class="status-pill"><span class="status-icon" aria-hidden="true">◉</span><span class="status-text">Initializing Pyodide…</span></span>
+        <button id="theme-toggle-btn" type="button" class="btn btn-sm btn-ghost"><span class="status-icon" aria-hidden="true">☾</span><span class="theme-label">Dark Mode</span></button>
+      </div>
+      <nav class="utility-nav" aria-label="Utility panels">
+        <button type="button" class="utility-nav-btn" data-utility-panel="custody"><span aria-hidden="true">⌁</span>Custody Ledger</button>
+        <button type="button" class="utility-nav-btn" data-utility-panel="about"><span aria-hidden="true">ⓘ</span>About / Version</button>
+        <button type="button" class="utility-nav-btn" data-utility-panel="metrics"><span aria-hidden="true">▥</span>Analysis Metrics</button>
+        <button type="button" class="utility-nav-btn" data-utility-panel="activity"><span aria-hidden="true">☷</span>Activity Log</button>
+      </nav>
+    </div>
+  </header>
+
+  <nav class="nav-tabs" aria-label="Primary navigation">
+    <button type="button" class="nav-tab active" data-tab="cases">Cases</button>
+    <button type="button" class="nav-tab" data-tab="intake">Intake &amp; Analysis</button>
+    <button type="button" class="nav-tab" data-tab="findings">Findings</button>
+    <button type="button" class="nav-tab" data-tab="report">Report</button>
+  </nav>
+
+  <main class="container">
+    <section class="card" aria-label="Worker progress">
+      <div class="progress-wrap">
+        <progress id="global-progress-bar" max="100" value="0"></progress>
+        <span id="global-progress-label" class="muted">Starting Web Worker…</span>
+      </div>
+    </section>
+
+    <!-- TAB 1: CASES -->
+    <section id="tab-cases" class="view-panel">
+      <div class="grid-2">
+        <section class="card" aria-labelledby="new-case-heading">
+          <h2 id="new-case-heading">Create New Case</h2>
+          <form id="create-case-form">
+            <div class="form-row">
+              <label for="examiner-input">Examiner</label>
+              <input id="examiner-input" type="text" value="web-examiner" required>
+            </div>
+            <div class="form-row">
+              <label for="authority-input">Requesting Authority / Case Reference</label>
+              <input id="authority-input" type="text" placeholder="e.g. CASE-REF-2026-001">
+            </div>
+            <div class="form-row">
+              <label for="case-id-input">Case ID (optional — blank auto-generates SWF-…)</label>
+              <input id="case-id-input" type="text" placeholder="Leave blank for new_case_id()">
+            </div>
+            <button id="create-case-btn" type="submit" class="btn btn-primary" disabled>Create Case</button>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="bundle-tools-heading">
+          <h2 id="bundle-tools-heading">Backup, Transfer &amp; Retention</h2>
+          <p class="muted">Cases persist in browser IndexedDB (IDBFS). Export a verified ZIP bundle for backup or import an existing bundle.</p>
+          <div class="toolbar-group">
+            <button id="export-bundle-btn" type="button" class="btn" disabled>Export Case Bundle (.zip)</button>
+            <label for="import-bundle-input" class="btn" role="button" tabindex="0">Import Case Bundle</label>
+            <input id="import-bundle-input" type="file" accept=".zip" hidden>
+            <button id="purge-expired-btn" type="button" class="btn" disabled>Purge Expired (&gt;30d)</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="cases-heading">
+        <h2 id="cases-heading">Stored Cases</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Case ID</th>
+                <th>Family</th>
+                <th>Interface</th>
+                <th>Status</th>
+                <th>Examiner</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="cases-list">
+              <tr><td colspan="6" class="muted">Waiting for engine…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 2: INTAKE & ANALYSIS -->
+    <section id="tab-intake" class="view-panel" hidden>
+      <section class="card" aria-labelledby="intake-heading">
+        <h2 id="intake-heading">Evidence Intake &amp; Parameters</h2>
+        <div id="intake-case-banner" class="banner">Select or create a case on the Cases tab first.</div>
+
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="family-select">Wearable Family</label>
+            <select id="family-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="interface-select">Acquisition Interface</label>
+            <select id="interface-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="subtype-select">Acquisition Subtype</label>
+            <select id="subtype-select"></select>
+          </div>
+          <div class="form-row">
+            <label for="timezone-input">Report Timezone (IANA)</label>
+            <input id="timezone-input" type="text" list="timezone-datalist" value="Asia/Kolkata">
+            <datalist id="timezone-datalist"></datalist>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="intake-context-input">Provenance / Context Note (optional)</label>
+          <textarea id="intake-context-input" rows="2" placeholder="Acquisition source, device clock offset, warrant/consent reference…"></textarea>
+        </div>
+
+        <section class="live-acquisition" aria-labelledby="live-acquisition-heading">
+          <label class="live-acquisition-opt-in">
+            <input id="live-acquisition-opt-in" type="checkbox">
+            <span id="live-acquisition-heading">Live Data Acquisition</span>
+            <span class="muted">(off by default)</span>
+          </label>
+          <div id="live-acquisition-controls" hidden>
+            <p class="banner banner-warn">
+              USB devices are accessed only after you confirm legal authority, select a platform,
+              inspect the acquisition scope, and choose to proceed. No device settings are changed.
+              Website processing is local-only; acquired data is not uploaded.
+            </p>
+            <div class="form-grid">
+              <div class="form-row">
+                <label for="live-authority-reference">Legal authority / consent reference</label>
+                <input id="live-authority-reference" type="text" autocomplete="off">
+              </div>
+              <div class="form-row">
+                <label class="checkbox-label" for="live-authority-confirmed">
+                  <input id="live-authority-confirmed" type="checkbox">
+                  I confirm legal authority or the device owner's informed consent.
+                </label>
+              </div>
+            </div>
+            <button id="live-confirm-authority-btn" type="button" class="btn" disabled>
+              Record authority and continue
+            </button>
+            <div id="live-platform-controls" hidden>
+              <div class="form-grid">
+                <div class="form-row">
+                  <label for="live-platform-select">Device acquisition profile</label>
+                  <select id="live-platform-select">
+                    <option value="">Select a device profile</option>
+                    <option value="rooted_android">Rooted Android</option>
+                    <option value="non_rooted_android">Non-rooted Android</option>
+                    <option value="non_jailbroken_iphone">Non-jailbroken iPhone</option>
+                    <option value="jailbroken_iphone">Jailbroken iPhone</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="live-pairing-token">One-time helper pairing token</label>
+                  <input id="live-pairing-token" type="password" autocomplete="off">
+                </div>
+              </div>
+              <button id="live-detect-btn" type="button" class="btn" disabled>
+                Detect devices
+              </button>
+              <p class="muted">
+                Supported profiles are non-rooted Android and non-jailbroken iPhone.
+                Android context is limited to device basics, known smartwatch companion-app
+                package IDs, and exports you select; private app databases, messages, calls,
+                notifications, accounts, usage history, and full bug reports are not collected.
+              </p>
+              <div id="live-device-controls" hidden>
+                <div class="form-row">
+                  <label for="live-device-select">Connected device</label>
+                  <select id="live-device-select"></select>
+                </div>
+                <button id="live-inspect-btn" type="button" class="btn" disabled>
+                  Inspect acquisition scope
+                </button>
+                <div id="live-scope-result" class="banner" role="status" hidden></div>
+                <div id="live-export-list" class="live-export-list" hidden></div>
+                <button id="live-proceed-btn" type="button" class="btn btn-primary" disabled>
+                  Proceed with acquisition
+                </button>
+              </div>
+            </div>
+            <p id="live-helper-status" class="muted" role="status"></p>
+            <details>
+              <summary>Local helper install / update</summary>
+              <p>From the Wearable_Parser folder, run the helper setup script with this site's exact HTTPS origin:</p>
+              <pre><code>.\scripts\start_live_helper.ps1 -Origin "https://YOUR-EXACT-WEBSITE-ORIGIN"</code></pre>
+              <p>On other platforms, install <code>requirements-live.txt</code> in an isolated Python environment and run <code>python -m live_acquisition.helper --origin https://YOUR-EXACT-WEBSITE-ORIGIN</code>.</p>
+              <p>Keep the helper running while acquiring. It listens only on 127.0.0.1 and displays the pairing token in its local terminal.</p>
+              <a href="./docs/LIVE_ACQUISITION.md" target="_blank" rel="noopener">Helper and support documentation</a>
+            </details>
+          </div>
+        </section>
+
+        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Drop evidence files or folders here">
+          <p><strong>Drag &amp; drop evidence files or folders here</strong></p>
+          <div class="toolbar-group" style="justify-content:center; margin-top:8px;">
+            <label for="file-input" class="btn btn-sm" role="button">Select Files…</label>
+            <label for="folder-input" class="btn btn-sm" role="button">Select Folder…</label>
+          </div>
+          <input id="file-input" type="file" multiple hidden>
+          <input id="folder-input" type="file" webkitdirectory multiple hidden>
+        </div>
+
+        <div id="size-warning" class="banner banner-warn" hidden></div>
+        <div id="integrity-error-banner" class="banner banner-err" hidden></div>
+        <div id="ambiguous-tz-banner" class="banner banner-warn" hidden></div>
+
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <button id="run-analysis-btn" type="button" class="btn btn-primary" disabled>Run Forensic Analysis</button>
+            <button id="cancel-analysis-btn" type="button" class="btn btn-danger" disabled>Cancel Analysis</button>
+          </div>
+          <span id="analysis-status-text" class="muted">Idle</span>
+        </div>
+
+        <h3>Registered Evidence in Case</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Filename</th>
+                <th>Size</th>
+                <th>SHA-256</th>
+                <th>Surface</th>
+              </tr>
+            </thead>
+            <tbody id="evidence-table-body">
+              <tr><td colspan="4" class="muted">No evidence ingested yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="scope-options" class="card" hidden aria-labelledby="scope-heading">
+        <h2 id="scope-heading">Optional Participant / Time-Window View</h2>
+        <p class="muted">Choose a date range and enter an examiner-designated participant ID to view only records within that window. The ID is a report label and is not matched against evidence.</p>
+        <div class="form-grid scope-grid">
+          <div class="form-row">
+            <label for="participant-id-input">Participant ID (examiner assigned)</label>
+            <input id="participant-id-input" type="text" autocomplete="off" placeholder="Enter an ID for this report">
+          </div>
+          <div class="form-row">
+            <label for="scope-start-date">First date (local report timezone)</label>
+            <select id="scope-start-date"></select>
+          </div>
+          <div class="form-row">
+            <label for="scope-end-date">Last date (local report timezone)</label>
+            <select id="scope-end-date"></select>
+          </div>
+        </div>
+        <div class="toolbar scope-actions">
+          <span id="scope-status" class="muted">Analysis is ready. Choose a window or view all recovered data.</span>
+          <div class="toolbar-group">
+            <button id="view-full-findings-btn" type="button" class="btn">View Full Findings</button>
+            <button id="apply-scope-btn" type="button" class="btn btn-primary">Apply Window &amp; View Findings</button>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 3: FINDINGS -->
+    <section id="tab-findings" class="view-panel" hidden>
+      <section class="card" aria-labelledby="findings-summary-heading">
+        <h2 id="findings-summary-heading">Analysis Verdict</h2>
+        <div id="verdict-banner" class="banner">Run or load an analysed case to view findings.</div>
+      </section>
+
+      <section class="card" aria-labelledby="charts-heading">
+        <h2 id="charts-heading">Recovered Metrics Graphs</h2>
+        <p class="muted">Each graph shows one recovered metric over recorded local date/time; axes, units, sampling, and gaps are described with the graph.</p>
+        <div id="charts-container" class="charts-grid">
+          <p class="muted">Run or load an analysis to view metric graphs.</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="determinations-heading">
+        <h2 id="determinations-heading">Artefact Determinations</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Artefact</th>
+                <th>Kind</th>
+                <th>Status</th>
+                <th>Headline</th>
+                <th>Samples</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="determinations-body">
+              <tr><td colspan="6" class="muted">No determinations yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="errors-heading">
+        <h2 id="errors-heading">Explainable Technical Diagnostics</h2>
+        <div id="errors-container"><p class="muted">No technical errors recorded.</p></div>
+      </section>
+
+      <section class="card" aria-labelledby="findings-table-heading">
+        <h2 id="findings-table-heading">Extracted Findings</h2>
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input id="findings-search" type="search" placeholder="Search findings (key, value, artefact)…" style="width:240px;">
+            <select id="findings-cat-filter" style="width:180px;">
+              <option value="">All categories</option>
+            </select>
+            <select id="findings-art-filter" style="width:180px;">
+              <option value="">All artefacts</option>
+            </select>
+          </div>
+          <div class="toolbar-group">
+            <span id="findings-count-label" class="muted">0 rows</span>
+            <button id="export-findings-csv-btn" type="button" class="btn btn-sm" disabled>Export Findings CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="sortable" data-sort="category">Category</th>
+                <th class="sortable" data-sort="key">Key</th>
+                <th class="sortable" data-sort="value">Value</th>
+                <th class="sortable" data-sort="surface">Surface</th>
+                <th class="sortable" data-sort="artifact">Artefact</th>
+                <th class="sortable" data-sort="vendor">Vendor</th>
+                <th class="sortable" data-sort="confidence">Conf</th>
+              </tr>
+            </thead>
+            <tbody id="findings-body">
+              <tr><td colspan="7" class="muted">No findings yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 4: REPORT (Phase 4) -->
+    <section id="tab-report" class="view-panel" hidden>
+      <section class="card">
+        <div class="report-heading">
+          <h2>Forensic Analysis Report</h2>
+          <div class="toolbar-group">
+            <button id="download-report-html-btn" type="button" class="btn btn-sm" disabled>Download HTML</button>
+            <button id="download-report-pdf-btn" type="button" class="btn btn-sm btn-primary" disabled>Download PDF</button>
+          </div>
+        </div>
+        <p id="report-placeholder" class="muted">Run or load an analysed case to view the full HTML report.</p>
+        <iframe id="report-frame" title="Forensic analysis report" sandbox hidden></iframe>
+        <p id="report-download-status" class="muted" role="status"></p>
+      </section>
+    </section>
+  </main>
+
+  <div id="utility-backdrop" class="utility-backdrop" hidden></div>
+  <aside id="utility-drawer" class="utility-drawer" aria-hidden="true" aria-labelledby="utility-title">
+    <div class="utility-drawer-header">
+      <h2 id="utility-title">Utilities</h2>
+      <button id="utility-close-btn" type="button" class="btn btn-sm" aria-label="Close utility panel">Close</button>
+    </div>
+    <section id="utility-custody" class="utility-pane" hidden aria-labelledby="custody-heading">
+      <h3 id="custody-heading">Chain of Custody Ledger</h3>
+      <div class="toolbar">
+        <span id="chain-status-box" class="status-pill">Chain status: —</span>
+        <button id="verify-chain-btn" type="button" class="btn" disabled>Verify Chain</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Seq</th><th>UTC Timestamp</th><th>Action</th><th>Actor</th><th>Artifact SHA-256</th><th>Entry Hash</th></tr></thead>
+          <tbody id="custody-table-body"><tr><td colspan="6" class="muted">No custody entries yet.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="utility-about" class="utility-pane" hidden aria-labelledby="about-heading">
+      <h3 id="about-heading">Engine, Pyodide &amp; Package Versions</h3>
+      <div id="versions-panel" class="chips"></div>
+      <h4>Web Build Architecture</h4>
+      <p class="muted">WearableParser runs the smartwatch_fw Python forensic engine inside a Web Worker using vendored Pyodide WASM. Case directories persist locally in browser IndexedDB. Native tools unavailable in WebAssembly degrade gracefully with explicit notes.</p>
+    </section>
+    <section id="utility-metrics" class="utility-pane" hidden aria-labelledby="metrics-heading">
+      <h3 id="metrics-heading">Analysis Metrics</h3>
+      <p class="muted">Descriptive statistics for recovered records in the current findings view.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Metric</th><th>Valid records</th><th>Mean</th><th>Median</th><th>Minimum</th><th>Maximum</th><th>Unit</th></tr>
+          </thead>
+          <tbody id="analysis-metrics-body"><tr><td colspan="7" class="muted">Run or load an analysis to view recovered metrics.</td></tr></tbody>
+        </table>
+      </div>
+      <div id="daily-metrics-section" hidden>
+        <h4>Recorded daily steps</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Recorded steps</th><th>Aggregation basis</th></tr></thead>
+            <tbody id="daily-metrics-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    <section id="utility-activity" class="utility-pane" hidden aria-labelledby="log-heading">
+      <h3 id="log-heading">Activity Log</h3>
+      <div id="activity-log" class="activity-log"></div>
+    </section>
+  </aside>
+
+  <dialog id="detail-modal" class="modal">
+    <h3 id="modal-title">Details</h3>
+    <div id="modal-body"></div>
+    <div style="margin-top:14px; text-align:right;">
+      <button id="modal-close-btn" type="button" class="btn">Close</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
