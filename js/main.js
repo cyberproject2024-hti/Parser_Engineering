@@ -70,6 +70,7 @@ const els = {
   familySelect: document.getElementById("family-select"),
   interfaceSelect: document.getElementById("interface-select"),
   subtypeSelect: document.getElementById("subtype-select"),
+  liveProfileRow: document.getElementById("live-profile-row"),
   timezoneInput: document.getElementById("timezone-input"),
   timezoneDatalist: document.getElementById("timezone-datalist"),
   intakeContextInput: document.getElementById("intake-context-input"),
@@ -247,11 +248,11 @@ function populateCatalog(meta) {
   }
 
   const interfaces = meta.interfaces || {};
-  const ifaceKeys = Object.keys(interfaces);
-  els.interfaceSelect.innerHTML = Object.entries(interfaces)
-    .map(([key, tuple]) => `<option value="${escapeHtml(key)}">${escapeHtml(tuple[0])} (${escapeHtml(key)})</option>`)
+  const ifaceKeys = ["device", "network", "live"].filter((key) => interfaces[key]);
+  els.interfaceSelect.innerHTML = ifaceKeys
+    .map((key) => `<option value="${escapeHtml(key)}">${escapeHtml(interfaces[key][0])}</option>`)
     .join("");
-  els.interfaceSelect.value = ifaceKeys.includes("device") ? "device" : (ifaceKeys[0] || "");
+  els.interfaceSelect.value = "device";
 
   const timezones = meta.timezones || ["UTC"];
   els.timezoneDatalist.innerHTML = timezones
@@ -271,6 +272,13 @@ function updateSubtypes() {
   els.subtypeSelect.innerHTML = subtypes
     .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
     .join("");
+  const isLive = iface === "live";
+  els.liveProfileRow.hidden = !isLive;
+  els.liveOptIn.disabled = !isLive;
+  if (!isLive && els.liveOptIn.checked) {
+    els.liveOptIn.checked = false;
+    els.liveControls.hidden = true;
+  }
 }
 
 els.interfaceSelect.addEventListener("change", updateSubtypes);

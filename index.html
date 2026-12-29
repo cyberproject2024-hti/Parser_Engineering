@@ -116,6 +116,16 @@
             <label for="subtype-select">Acquisition Subtype</label>
             <select id="subtype-select"></select>
           </div>
+          <div id="live-profile-row" class="form-row" hidden>
+            <label for="live-platform-select">Connect your device</label>
+            <select id="live-platform-select">
+              <option value="">Select a device profile</option>
+              <option value="rooted_android">Rooted Android</option>
+              <option value="non_rooted_android">Non-rooted Android</option>
+              <option value="jailbroken_iphone">Jailbroken iPhone</option>
+              <option value="non_jailbroken_iphone">Non-jailbroken iPhone</option>
+            </select>
+          </div>
           <div class="form-row">
             <label for="timezone-input">Report Timezone (IANA)</label>
             <input id="timezone-input" type="text" list="timezone-datalist" value="Asia/Kolkata">
@@ -131,8 +141,7 @@
         <section class="live-acquisition" aria-labelledby="live-acquisition-heading">
           <label class="live-acquisition-opt-in">
             <input id="live-acquisition-opt-in" type="checkbox">
-            <span id="live-acquisition-heading">Live Data Acquisition</span>
-            <span class="muted">(off by default)</span>
+            <span id="live-acquisition-heading">Enable authorized live acquisition</span>
           </label>
           <div id="live-acquisition-controls" hidden>
             <p class="banner banner-warn">
@@ -157,16 +166,6 @@
             </button>
             <div id="live-platform-controls" hidden>
               <div class="form-grid">
-                <div class="form-row">
-                  <label for="live-platform-select">Device acquisition profile</label>
-                  <select id="live-platform-select">
-                    <option value="">Select a device profile</option>
-                    <option value="rooted_android">Rooted Android</option>
-                    <option value="non_rooted_android">Non-rooted Android</option>
-                    <option value="non_jailbroken_iphone">Non-jailbroken iPhone</option>
-                    <option value="jailbroken_iphone">Jailbroken iPhone</option>
-                  </select>
-                </div>
                 <div class="form-row">
                   <label for="live-pairing-token">One-time helper pairing token</label>
                   <input id="live-pairing-token" type="password" autocomplete="off">
