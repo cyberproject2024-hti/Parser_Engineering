@@ -8,7 +8,7 @@ devices, or contact the local helper.
 
 | Route | Current capability | Explicit limitation |
 |---|---|---|
-| Non-rooted Android 10–17 | Read-only ADB device-state inspection, a filtered context JSON, and user-selected files in public Downloads/Documents folders | Does not access app-private health databases or escalate root. The context records basic device properties and only allowlisted smartwatch-companion package identifiers; Wear OS version and health data are not currently acquired. |
+| Non-rooted Android 10–17 | Read-only ADB commands from the approved command list, a filtered context JSON, user-selected files in public Downloads/Documents, and accessible external-storage files for boAt Crest / Da Fit | Sensitive command outputs are individually opt-in and may be denied by Android. Does not access app-private databases or escalate root. |
 | Rooted Android | Profile appears in the selector | Acquisition is unsupported; the app does not invoke `su` or root-only commands. |
 | Non-jailbroken iPhone, iOS 15–27.x | Read-only encrypted logical backup through USB, provided backup encryption is already enabled; extract Health-named backup files for the existing parser | Does not enable backup encryption, bypass trust/passcodes, or acquire a jailbroken filesystem. Apple Watch data is limited to data already synced to the iPhone. |
 | Jailbroken iPhone | Profile appears in the selector | Acquisition is unsupported; the app does not extract a jailbroken filesystem. |
@@ -18,17 +18,34 @@ devices, or contact the local helper.
 The iOS jailbroken filesystem route is not implemented. Chipset/version eligibility
 is only a policy assessment and is not proof that a device is jailbroken. Device
 and operating-system support must be tested on hardware before being represented
-as verified. Android acquisitions are marked partial because the current
-adapter collects only filtered device context and selected public exports; it
-does not implement a Wear OS-specific health-data collector.
+as verified. Android acquisitions are marked partial because non-rooted
+collection is limited to allowlisted ADB outputs and files accessible from
+public storage; it does not implement a Wear OS-specific health-data collector.
 
-The Android context JSON contains selected device properties and package IDs
-matching known smartwatch companion-app names. It does not collect the broader
-ADB command-sheet categories containing message/call contents, notification
-text, account details, app usage/access histories, recent activities, or a full
-bug report. These sources can contain unrelated private user data and are not
-needed for the current smartwatch-context pipeline. No arbitrary ADB command
-execution is exposed.
+The Android adapter offers the approved ADB command categories: device
+information, event logs, notifications, application usage/activity, contacts,
+call logs and SMS, Wi-Fi/IP/Bluetooth, user accounts, installed applications,
+and a bug report. Items containing sensitive personal data are unchecked until
+the examiner explicitly selects them. Each command is fixed in an allowlist;
+arbitrary shell commands are not accepted. All ADB command outputs are
+unchecked by default, and sensitive personal-data commands remain explicitly
+opt-in. Android may deny individual commands; the resulting output folder
+records failures instead of claiming those data were acquired.
+
+For boAt Crest (`com.coveiot.android.boat`) and Da Fit
+(`com.crrepa.band.dafit`), the adapter inventories installed third-party
+packages and attempts to copy files from the corresponding public
+`/sdcard/Android/data/<package>` directory. Access varies by Android version
+and vendor. Non-rooted ADB cannot read the apps' private
+`/data/user/0/<package>` databases; the adapter does not bypass that boundary.
+The examiner chooses a destination folder. Acquired files are copied there into
+a `WearableParser_LiveEvidence_<id>` folder and also preserved under the
+selected case's `intake` folder for custody and analysis.
+
+The usual report pipeline still identifies and triages the acquired TXT/JSON
+outputs; it does not infer wearable health metrics from system logs or
+notifications. Supported structured vendor exports continue through their
+existing format-specific parsers.
 
 ## Optional dependencies and licensing
 
@@ -58,6 +75,19 @@ confirmation for every acquisition. The iPhone backup password is entered
 locally by the helper and is never sent through the browser. The helper exposes
 fixed discovery, preview, acquisition, and acquired-file download actions; it
 does not accept shell commands.
+
+Android ADB is executed by this Python helper on the computer connected to the
+device, not by the browser. The helper includes an ADB executable. Enable USB
+debugging and accept its authorization prompt; if the helper reports that no
+ADB executable is available, install Android Platform Tools and add its
+`platform-tools` directory to `PATH`. When the `adb` command is available,
+`adb devices` should list the connected device as `device`, not `unauthorized`.
+The helper creates the one-time pairing token automatically; copy it from the
+helper terminal rather than generating one. Acquired files are ingested into
+the active case in the browser's IndexedDB-backed
+`/cases/<case-id>/intake` storage, not directly into the operating-system
+Downloads folder. Export a verified case bundle from the Cases tab to download
+a portable ZIP; the browser controls where that ZIP is saved.
 
 Web acquisition currently supports local-only parsing. There is no HTTPS upload
 receiver in this repository; uploading acquired data remains unavailable until

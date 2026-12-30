@@ -112,12 +112,13 @@
             <label for="interface-select">Acquisition Interface</label>
             <select id="interface-select"></select>
           </div>
-          <div class="form-row">
+          <div id="subtype-row" class="form-row">
             <label for="subtype-select">Acquisition Subtype</label>
             <select id="subtype-select"></select>
           </div>
-          <div id="live-profile-row" class="form-row" hidden>
-            <label for="live-platform-select">Connect your device</label>
+          <div id="live-profile-row" class="form-row banner" hidden>
+            <strong>Connect your device</strong>
+            <label for="live-platform-select">Device type</label>
             <select id="live-platform-select">
               <option value="">Select a device profile</option>
               <option value="rooted_android">Rooted Android</option>
@@ -180,6 +181,13 @@
                 package IDs, and exports you select; private app databases, messages, calls,
                 notifications, accounts, usage history, and full bug reports are not collected.
               </p>
+              <p class="banner">
+                Android ADB runs on this computer through the local Python helper, not inside
+                the browser. Successfully acquired files are stored in this case's browser
+                IndexedDB storage; use <strong>Cases &gt; Export Case Bundle</strong> to save
+                a ZIP copy to your normal browser download location. The website cannot read
+                or choose that operating-system download folder.
+              </p>
               <div id="live-device-controls" hidden>
                 <div class="form-row">
                   <label for="live-device-select">Connected device</label>
@@ -198,10 +206,10 @@
             <p id="live-helper-status" class="muted" role="status"></p>
             <details>
               <summary>Local helper install / update</summary>
-              <p>From the Wearable_Parser folder, run the helper setup script with this site's exact HTTPS origin:</p>
+              <p>ADB does not run on the website. On the computer connected to the device, enable USB debugging, accept the device authorization prompt, then keep the helper terminal open. The helper includes ADB; if its terminal reports that no ADB executable is available, install Android Platform Tools and add <code>platform-tools</code> to PATH. From the Wearable_Parser folder, run the helper setup script with this site's exact HTTPS origin:</p>
               <pre><code>.\scripts\start_live_helper.ps1 -Origin "https://YOUR-EXACT-WEBSITE-ORIGIN"</code></pre>
               <p>On other platforms, install <code>requirements-live.txt</code> in an isolated Python environment and run <code>python -m live_acquisition.helper --origin https://YOUR-EXACT-WEBSITE-ORIGIN</code>.</p>
-              <p>Keep the helper running while acquiring. It listens only on 127.0.0.1 and displays the pairing token in its local terminal.</p>
+              <p>The helper listens only on 127.0.0.1 and creates the one-time pairing token for you; copy it from the local helper terminal into the field above. You do not need to generate a token yourself. Each acquisition consumes that token and prints a replacement; paste the new token before the next acquisition. If device detection fails, check the helper terminal for ADB errors and confirm the device appears as authorized in <code>adb devices</code>.</p>
               <a href="./docs/LIVE_ACQUISITION.md" target="_blank" rel="noopener">Helper and support documentation</a>
             </details>
           </div>

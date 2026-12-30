@@ -69,6 +69,7 @@ const els = {
   intakeCaseBanner: document.getElementById("intake-case-banner"),
   familySelect: document.getElementById("family-select"),
   interfaceSelect: document.getElementById("interface-select"),
+  subtypeRow: document.getElementById("subtype-row"),
   subtypeSelect: document.getElementById("subtype-select"),
   liveProfileRow: document.getElementById("live-profile-row"),
   timezoneInput: document.getElementById("timezone-input"),
@@ -273,6 +274,7 @@ function updateSubtypes() {
     .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
     .join("");
   const isLive = iface === "live";
+  els.subtypeRow.hidden = isLive;
   els.liveProfileRow.hidden = !isLive;
   els.liveOptIn.disabled = !isLive;
   if (!isLive && els.liveOptIn.checked) {
@@ -947,7 +949,13 @@ els.liveProceedBtn.addEventListener("click", async () => {
     const token = els.livePairingToken.value.trim();
     const selected = Array.from(els.liveExportList.querySelectorAll("input:checked")).map((i) => i.value);
     els.liveHelperStatus.textContent = "Acquiring from local device via helper…";
-    const result = await acquireDevice(platform, deviceId, token, selected, profile);
+    let result;
+    try {
+      result = await acquireDevice(platform, deviceId, token, selected, profile);
+    } finally {
+      els.livePairingToken.value = "";
+      updateLiveButtons();
+    }
     await client.call("recordLiveAcquisitionResult", {
       caseId: state.activeCaseId,
       platform,
@@ -962,9 +970,15 @@ els.liveProceedBtn.addEventListener("click", async () => {
       details: result.details || {},
     });
     if (result.files?.length) {
-      await handleFiles(result.files);
+      const ingested = await handleFiles(result.files);
+      const count = result.files.length;
+      els.liveHelperStatus.textContent = ingested
+        ? `Acquisition finished: ${count} file(s) saved in browser storage for case ${state.activeCaseId} (/cases/${state.activeCaseId}/intake). Export a verified ZIP from Cases > Export Case Bundle to download a copy.`
+        : `Acquired ${count} file(s), but case ingestion failed. Check the Activity Log; the helper's temporary transfer will expire, so retry acquisition after resolving the error.`;
+    } else {
+      els.liveHelperStatus.textContent =
+        result.message || "Acquisition finished without files.";
     }
-    els.liveHelperStatus.textContent = `Acquisition finished: ${result.files?.length || 0} file(s) ingested.`;
   } catch (err) {
     els.liveHelperStatus.textContent = err.message;
   }
@@ -1046,16 +1060,16 @@ async function collectDroppedFiles(dataTransfer) {
 }
 
 async function handleFiles(fileItems) {
-  if (!state.ready) return;
+  if (!state.ready) return false;
   if (!state.activeCaseId) {
     logActivity("Create or open a case before ingesting files.", "warn");
     switchTab("cases");
-    return;
+    return false;
   }
   const normalized = Array.from(fileItems || [])
     .map((item) => (item?.file ? item : { name: item.webkitRelativePath || item.name, file: item }))
     .filter((item) => item.file && item.file.size >= 0);
-  if (!normalized.length) return;
+  if (!normalized.length) return false;
 
   const totalBytes = normalized.reduce((acc, item) => acc + (item.file.size || 0), 0);
   if (totalBytes >= LARGE_FILE_WARN_BYTES) {
@@ -1091,8 +1105,10 @@ async function handleFiles(fileItems) {
     for (const item of result.ingested || []) {
       logActivity(`Preserved ${item.name} — SHA-256: ${item.sha256}`, "ok");
     }
+    return true;
   } catch (err) {
     logActivity(`Ingest failed: ${err.message}`, "err");
+    return false;
   }
 }
 

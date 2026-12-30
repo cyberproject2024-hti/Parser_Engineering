@@ -19,9 +19,13 @@ async function request(path, { body, pairingToken } = {}) {
   let response;
   try {
     response = await fetch(`${HELPER_BASE}${path}`, options);
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? ` Browser detail: ${error.message}` : "";
     throw new Error(
-      "The local helper is missing or blocked. Install/update the WearableParser local helper, allow this site to access the local network, and retry."
+      "Could not reach the local acquisition helper at http://127.0.0.1:8765. " +
+      "ADB does not run in the browser: keep the WearableParser helper running on this computer, " +
+      "use this site from its exact HTTPS origin, and allow local-network access if the browser asks." +
+      reason
     );
   }
   const data = await response.json().catch(() => ({}));
