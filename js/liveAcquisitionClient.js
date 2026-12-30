@@ -86,7 +86,12 @@ export async function acquireDevice(
     if (actualHash.toLowerCase() !== String(entry.sha256).toLowerCase()) {
       throw new Error(`Acquired file SHA-256 verification failed for ${entry.name}.`);
     }
-    files.push(new File([blob], entry.name, { type: "application/octet-stream" }));
+    const fileName = entry.name.split("/").pop();
+    files.push({
+      name: entry.name,
+      file: new File([blob], fileName, { type: "application/octet-stream" }),
+      size: entry.size,
+    });
     fileHashes[entry.name] = actualHash;
   }
   return { ...result, files, fileHashes };

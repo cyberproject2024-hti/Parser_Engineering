@@ -917,12 +917,19 @@ els.liveInspectBtn.addEventListener("click", async () => {
       els.liveExportList.hidden = false;
       els.liveExportList.innerHTML = exportsList
         .map(
-          (ex) => `
+          (ex) => {
+            const checked = ex.sensitive
+              ? ""
+              : ex.default_checked === false
+                ? ""
+                : "checked";
+            return `
           <label class="live-export-item">
-            <input type="checkbox" value="${escapeHtml(ex.name)}" checked>
+            <input type="checkbox" value="${escapeHtml(ex.name)}" ${checked}>
             <span>${escapeHtml(ex.name)}</span>
           </label>
-        `
+        `;
+          }
         )
         .join("");
     }
