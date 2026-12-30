@@ -893,7 +893,7 @@ els.liveDetectBtn.addEventListener("click", async () => {
     els.liveDeviceControls.hidden = false;
     els.liveDeviceSelect.innerHTML = state.liveDevices.length
       ? state.liveDevices
-          .map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.label || d.model || d.id)}</option>`)
+          .map((d) => `<option value="${escapeHtml(d.device_id)}">${escapeHtml(d.model || d.device_id)}</option>`)
           .join("")
       : `<option value="">No devices detected</option>`;
     els.liveHelperStatus.textContent = `Detected ${state.liveDevices.length} ${platform} device(s).`;
@@ -911,7 +911,7 @@ els.liveInspectBtn.addEventListener("click", async () => {
     const preview = await previewDevice(platform, deviceId);
     state.livePreview = preview;
     els.liveScopeResult.hidden = false;
-    els.liveScopeResult.textContent = preview.summary || JSON.stringify(preview, null, 2);
+    els.liveScopeResult.textContent = preview.device?.assessment?.reason || "No acquisition assessment is available.";
     const exportsList = preview.exports || [];
     if (exportsList.length) {
       els.liveExportList.hidden = false;
@@ -919,8 +919,8 @@ els.liveInspectBtn.addEventListener("click", async () => {
         .map(
           (ex) => `
           <label class="live-export-item">
-            <input type="checkbox" value="${escapeHtml(ex.id)}" checked>
-            <span>${escapeHtml(ex.label || ex.id)}</span>
+            <input type="checkbox" value="${escapeHtml(ex.name)}" checked>
+            <span>${escapeHtml(ex.name)}</span>
           </label>
         `
         )
@@ -946,8 +946,8 @@ els.liveProceedBtn.addEventListener("click", async () => {
       platform,
       profile,
       deviceId,
-      model: result.model || "",
-      osVersion: result.os_version || "",
+      model: result.details?.model || "",
+      osVersion: result.details?.os_version || "",
       status: result.status || "ready",
       partial: Boolean(result.partial),
       message: result.message || "",
