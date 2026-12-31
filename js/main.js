@@ -97,6 +97,8 @@ const els = {
   liveDetectBtn: document.getElementById("live-detect-btn"),
   liveDeviceControls: document.getElementById("live-device-controls"),
   liveDeviceSelect: document.getElementById("live-device-select"),
+  liveDeviceContext: document.getElementById("live-device-context"),
+  liveVendorExports: document.getElementById("live-vendor-exports"),
   liveInspectBtn: document.getElementById("live-inspect-btn"),
   liveScopeResult: document.getElementById("live-scope-result"),
   liveExportList: document.getElementById("live-export-list"),
@@ -862,6 +864,12 @@ els.livePlatformSelect.addEventListener("change", () => {
 });
 els.liveDeviceSelect.addEventListener("change", updateLiveButtons);
 els.livePairingToken.addEventListener("input", updateLiveButtons);
+els.liveVendorExports.addEventListener("change", () => {
+  state.livePreview = null;
+  els.liveExportList.hidden = true;
+  els.liveExportList.innerHTML = "";
+  updateLiveButtons();
+});
 
 els.liveConfirmAuthBtn.addEventListener("click", async () => {
   if (!state.activeCaseId) return;
@@ -910,7 +918,11 @@ els.liveInspectBtn.addEventListener("click", async () => {
     const profile = els.livePlatformSelect.value;
     const platform = profile === "non_rooted_android" ? "android" : "ios";
     const deviceId = els.liveDeviceSelect.value;
-    const preview = await previewDevice(platform, deviceId);
+    const preview = await previewDevice(
+      platform,
+      deviceId,
+      els.liveVendorExports.checked
+    );
     state.livePreview = preview;
     els.liveScopeResult.hidden = false;
     els.liveScopeResult.textContent = preview.device?.assessment?.reason || "No acquisition assessment is available.";
@@ -928,7 +940,7 @@ els.liveInspectBtn.addEventListener("click", async () => {
             return `
           <label class="live-export-item">
             <input type="checkbox" value="${escapeHtml(ex.name)}" ${checked}>
-            <span>${escapeHtml(ex.name)}</span>
+            <span>${escapeHtml(ex.display_name || ex.name)}</span>
           </label>
         `;
           }
@@ -948,10 +960,34 @@ els.liveProceedBtn.addEventListener("click", async () => {
     const deviceId = els.liveDeviceSelect.value;
     const token = els.livePairingToken.value.trim();
     const selected = Array.from(els.liveExportList.querySelectorAll("input:checked")).map((i) => i.value);
+    if (
+      selected.includes("ADB/Bugreport.zip") &&
+      !window.confirm(
+        "An Android bug report can contain personal information, including app and device activity. Continue with this opt-in collection?"
+      )
+    ) {
+      return;
+    }
+    if (
+      selected.includes("ADB/Bluetooth_Snoop.log") &&
+      !window.confirm(
+        "A Bluetooth HCI snoop log may contain communications metadata. Continue with this opt-in collection?"
+      )
+    ) {
+      return;
+    }
     els.liveHelperStatus.textContent = "Acquiring from local device via helper…";
     let result;
     try {
-      result = await acquireDevice(platform, deviceId, token, selected, profile);
+      result = await acquireDevice(
+        platform,
+        deviceId,
+        token,
+        selected,
+        profile,
+        els.liveDeviceContext.checked,
+        els.liveVendorExports.checked
+      );
     } finally {
       els.livePairingToken.value = "";
       updateLiveButtons();
@@ -969,15 +1005,37 @@ els.liveProceedBtn.addEventListener("click", async () => {
       files: (result.files || []).map((f) => ({ name: f.name, bytes: f.size, sha256: result.fileHashes[f.name] })),
       details: result.details || {},
     });
+    const acquisitionManifest = result.details?.acquisition_manifest || {};
+    const acquisitionOptions = acquisitionManifest.selected_options || {};
+    const selectedExports = acquisitionOptions.selected_exports || [];
+    const summary = [
+      `Profile: ${profile}`,
+      `Selected exports: ${selectedExports.length ? selectedExports.join(", ") : "none"}`,
+      `Device/app context: ${acquisitionOptions.include_device_context === false ? "not included" : "included"}`,
+      result.details?.health_files_extracted === undefined
+        ? "Health records: analysis pending"
+        : `Health files extracted: ${result.details.health_files_extracted}`,
+      `Manifest SHA-256: ${result.details?.manifest_sha256 || "unavailable"}`,
+    ].join(" · ");
     if (result.files?.length) {
-      const ingested = await handleFiles(result.files);
+      const intakePrefix = `LIVE_${result.details?.acquisition_id || "acquisition"}`;
+      const acquisitionMethods = Object.fromEntries(
+        (result.details?.acquisition_manifest?.files || []).map((entry) => [
+          `${intakePrefix}/${entry.path}`,
+          entry.acquisition_method,
+        ])
+      );
+      const ingested = await handleFiles(result.files, {
+        intakePrefix,
+        acquisitionMethods,
+      });
       const count = result.files.length;
       els.liveHelperStatus.textContent = ingested
-        ? `Acquisition finished: ${count} file(s) saved in browser storage for case ${state.activeCaseId} (/cases/${state.activeCaseId}/intake). Export a verified ZIP from Cases > Export Case Bundle to download a copy.`
-        : `Acquired ${count} file(s), but case ingestion failed. Check the Activity Log; the helper's temporary transfer will expire, so retry acquisition after resolving the error.`;
+        ? `Acquisition ${result.status}: ${count} file(s) saved in browser storage for case ${state.activeCaseId} (/cases/${state.activeCaseId}/intake). ${summary}. Export a verified ZIP from Cases > Export Case Bundle to download a copy.`
+        : `Acquired ${count} file(s), but case ingestion failed. ${summary}. Check the Activity Log; the helper's temporary transfer will expire, so retry acquisition after resolving the error.`;
     } else {
       els.liveHelperStatus.textContent =
-        result.message || "Acquisition finished without files.";
+        `${result.message || "Acquisition finished without files."} ${summary}`;
     }
   } catch (err) {
     els.liveHelperStatus.textContent = err.message;
@@ -1059,7 +1117,7 @@ async function collectDroppedFiles(dataTransfer) {
   }));
 }
 
-async function handleFiles(fileItems) {
+async function handleFiles(fileItems, options = {}) {
   if (!state.ready) return false;
   if (!state.activeCaseId) {
     logActivity("Create or open a case before ingesting files.", "warn");
@@ -1086,6 +1144,8 @@ async function handleFiles(fileItems) {
     const result = await client.call("ingestFiles", {
       caseId: state.activeCaseId,
       files: normalized,
+      intakePrefix: options.intakePrefix || "",
+      acquisitionMethods: options.acquisitionMethods || {},
       surface: els.interfaceSelect.value || "other",
       logIntake: true,
       family: els.familySelect.value,

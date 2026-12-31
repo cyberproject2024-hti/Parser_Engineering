@@ -49,8 +49,18 @@ export async function discoverDevices(platform) {
   return request("/v1/discover", { body: { platform } });
 }
 
-export async function previewDevice(platform, deviceId) {
-  return request("/v1/preview", { body: { platform, device_id: deviceId } });
+export async function previewDevice(
+  platform,
+  deviceId,
+  includeVendorExports = false
+) {
+  return request("/v1/preview", {
+    body: {
+      platform,
+      device_id: deviceId,
+      include_vendor_exports: includeVendorExports,
+    },
+  });
 }
 
 export async function acquireDevice(
@@ -58,13 +68,17 @@ export async function acquireDevice(
   deviceId,
   pairingToken,
   selectedExports = [],
-  profile
+  profile,
+  includeDeviceContext = true,
+  includeVendorExports = false
 ) {
   const result = await request("/v1/acquire", {
     body: {
       platform,
       device_id: deviceId,
       selected_exports: selectedExports,
+      include_device_context: includeDeviceContext,
+      include_vendor_exports: includeVendorExports,
       profile,
     },
     pairingToken,

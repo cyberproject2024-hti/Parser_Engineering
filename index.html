@@ -177,9 +177,8 @@
               </button>
               <p class="muted">
                 Supported profiles are non-rooted Android and non-jailbroken iPhone.
-                Android context is limited to device basics, known smartwatch companion-app
-                package IDs, and exports you select; private app databases, messages, calls,
-                notifications, accounts, usage history, and full bug reports are not collected.
+                Private app databases are not accessed. Sensitive ADB outputs and bug reports
+                are opt-in; a selected bug report may contain personal information.
               </p>
               <p class="banner">
                 Android ADB runs on this computer through the local Python helper, not inside
@@ -193,6 +192,19 @@
                   <label for="live-device-select">Connected device</label>
                   <select id="live-device-select"></select>
                 </div>
+                <label class="live-export-item">
+                  <input id="live-device-context" type="checkbox" checked>
+                  <span>Include read-only device and companion-app context</span>
+                </label>
+                <label class="live-export-item">
+                  <input id="live-vendor-exports" type="checkbox">
+                  <span>Inspect user-visible Download and Documents exports</span>
+                </label>
+                <p class="muted">
+                  Device_Properties.txt is a full Android getprop dump. The full third-party
+                  application list is collected only if selected below. Download/Documents
+                  are not inspected unless you opt in above.
+                </p>
                 <button id="live-inspect-btn" type="button" class="btn" disabled>
                   Inspect acquisition scope
                 </button>

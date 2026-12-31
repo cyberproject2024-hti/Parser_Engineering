@@ -384,9 +384,64 @@ json.dumps({"caseId": case.id, "custody": STORE.custody(case.id)}, default=str)
     await initRuntime(null);
     const result = pyCall(
       `
-import json
+import hashlib, json, uuid
+from pathlib import Path, PurePosixPath
+from smartwatch_fw.custody import atomic_write_bytes
 args = json.loads(_wp_args_json)
 case = STORE.get_case(args["caseId"])
+details = args.get("details") or {}
+manifest = details.get("acquisition_manifest")
+acquisition_id = str(
+    details.get("acquisition_id")
+    or (manifest or {}).get("acquisition_id")
+    or uuid.uuid4().hex[:12]
+)
+if not acquisition_id.isalnum():
+    raise ValueError("The acquisition identifier is invalid.")
+audit_entries = details.get("audit_entries") or []
+if not isinstance(audit_entries, list) or any(
+    not isinstance(entry, dict) for entry in audit_entries
+):
+    raise ValueError("The acquisition audit entries are invalid.")
+audit_bytes = b"".join(
+    json.dumps(entry, sort_keys=True, default=str).encode("utf-8") + b"\\n"
+    for entry in audit_entries
+)
+audit_digest = hashlib.sha256(audit_bytes).hexdigest()
+expected_audit_digest = details.get("audit_log_sha256")
+if expected_audit_digest and audit_digest != expected_audit_digest:
+    raise ValueError("The acquisition audit log hash did not verify.")
+manifest_digest = None
+manifest_bytes = None
+if manifest is not None:
+    if not isinstance(manifest, dict):
+        raise ValueError("The acquisition manifest must be an object.")
+    if manifest.get("acquisition_id") != acquisition_id:
+        raise ValueError("The acquisition identifier does not match its manifest.")
+    package_path = PurePosixPath(str(manifest.get("package_path", "")))
+    if package_path.is_absolute() or ".." in package_path.parts or not package_path.parts:
+        raise ValueError("The acquisition manifest contains an unsafe package path.")
+    manifest_bytes = json.dumps(
+        manifest, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+    manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
+    if manifest_digest != details.get("manifest_sha256"):
+        raise ValueError("The acquisition manifest hash did not verify.")
+acquisition_dir = case.root / "acquisitions" / acquisition_id
+acquisition_dir.mkdir(parents=True, exist_ok=False)
+audit_path = acquisition_dir / "live_acquisition.jsonl"
+atomic_write_bytes(audit_path, audit_bytes)
+manifest_path = None
+if manifest is not None:
+    manifest_path = acquisition_dir / "manifest.json"
+    atomic_write_bytes(manifest_path, manifest_bytes)
+for entry in audit_entries:
+    case.log(
+        "LIVE_ACQUISITION_AUDIT_EVENT",
+        acquisition_id=acquisition_id,
+        audit_action=entry.get("action", "unknown"),
+        acquisition_audit=entry,
+    )
 case.log(
     "LIVE_ACQUISITION_RESULT",
     platform=args["platform"],
@@ -398,7 +453,25 @@ case.log(
     partial=args["partial"],
     message=args["message"],
     files=args["files"],
-    details=args["details"],
+    details={
+        key: value
+        for key, value in details.items()
+        if key not in {"acquisition_manifest", "audit_entries"}
+    },
+)
+case.log(
+    "LIVE_ACQUISITION_AUDIT_LINK",
+    acquisition_id=acquisition_id,
+    audit_path=str(audit_path.relative_to(case.root).as_posix()),
+    audit_log_sha256=audit_digest,
+    audit_entries=len(audit_entries),
+    manifest_path=(
+        str(manifest_path.relative_to(case.root).as_posix())
+        if manifest_path
+        else None
+    ),
+    manifest_sha256=manifest_digest,
+    package_path=(manifest or {}).get("package_path"),
 )
 json.dumps({"caseId": case.id, "custody": STORE.custody(case.id)}, default=str)
       `,
@@ -510,6 +583,15 @@ json.dumps({
     const caseId = msg.caseId;
     const files = msg.files || [];
     const surface = msg.surface || msg.interface || "other";
+    const intakePrefix = String(msg.intakePrefix || "").replace(/\\/g, "/");
+    const prefixParts = intakePrefix ? intakePrefix.split("/") : [];
+    if (
+      intakePrefix.startsWith("/") ||
+      /^[A-Za-z]:/.test(intakePrefix) ||
+      prefixParts.some((part) => !part || part === "." || part === "..")
+    ) {
+      throw new Error(`Unsafe intake package path: ${intakePrefix}`);
+    }
 
     const prep = pyCall(
       `
@@ -539,10 +621,13 @@ json.dumps({"intakeDir": str(intake)})
       const safeName = parts
         .map((part) => part.replace(/[<>:"|?*\x00-\x1f]/g, "_"))
         .join("/");
+      const packagePath = prefixParts.length
+        ? `${prefixParts.join("/")}/${safeName}`
+        : safeName;
       return {
         fileObj,
-        name: safeName,
-        destPath: `${prep.intakeDir}/${safeName}`,
+        name: packagePath,
+        destPath: `${prep.intakeDir}/${packagePath}`,
       };
     });
     const destinations = preparedFiles.map((entry) => entry.destPath);
@@ -577,11 +662,34 @@ json.dumps({"intakeDir": str(intake)})
     const result = pyCall(
       `
 import json
+from pathlib import Path
 args = json.loads(_wp_args_json)
 case = STORE.get_case(args["caseId"])
 items = []
+acquisition_methods = args.get("acquisitionMethods") or {}
+allowed_methods = {
+    "adb_host", "adb_pull", "adb_shell", "bugreport", "device_context",
+    "device_listing", "ios_backup", "ios_health_export", "manual_upload",
+    "user_export",
+}
 for p in args["paths"]:
-    item = case.add_evidence(p, surface=args["surface"])
+    relative_path = Path(p).relative_to(case.root / "intake").as_posix()
+    method = acquisition_methods.get(relative_path, "manual_upload")
+    if method not in allowed_methods:
+        raise ValueError("An evidence acquisition method is invalid.")
+    item = case.add_evidence(
+        p,
+        surface=args["surface"],
+        acquisition_method=method,
+    )
+    case.log(
+        "EVIDENCE_ACQUISITION_METHOD",
+        artifact_id=item.get("sha256"),
+        artifact_sha256=item.get("sha256"),
+        name=item.get("name"),
+        path=relative_path,
+        acquisition_method=method,
+    )
     items.append(item)
 
 if args.get("logIntake"):
@@ -614,6 +722,7 @@ json.dumps({
         caseId,
         paths: ingestedPaths,
         surface,
+        acquisitionMethods: msg.acquisitionMethods || {},
         logIntake: msg.logIntake !== false,
         family: msg.family || "",
         interface: msg.interface || surface,

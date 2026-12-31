@@ -8,7 +8,7 @@ devices, or contact the local helper.
 
 | Route | Current capability | Explicit limitation |
 |---|---|---|
-| Non-rooted Android 10–17 | Read-only ADB commands from the approved command list, a filtered context JSON, user-selected files in public Downloads/Documents, and accessible external-storage files for boAt Crest / Da Fit | Sensitive command outputs are individually opt-in and may be denied by Android. Does not access app-private databases or escalate root. |
+| Non-rooted Android 10–17 | Read-only ADB commands from the approved command list, optional context JSON, opt-in recursive listing of public Download/Documents exports, and accessible external-storage files for allowlisted companion apps | Sensitive command outputs are individually opt-in and may be denied by Android. Does not access app-private databases or escalate root. |
 | Rooted Android | Profile appears in the selector | Acquisition is unsupported; the app does not invoke `su` or root-only commands. |
 | Non-jailbroken iPhone, iOS 15–27.x | Read-only encrypted logical backup through USB, provided backup encryption is already enabled; extract Health-named backup files for the existing parser | Does not enable backup encryption, bypass trust/passcodes, or acquire a jailbroken filesystem. Apple Watch data is limited to data already synced to the iPhone. |
 | Jailbroken iPhone | Profile appears in the selector | Acquisition is unsupported; the app does not extract a jailbroken filesystem. |
@@ -29,23 +29,60 @@ and a bug report. Items containing sensitive personal data are unchecked until
 the examiner explicitly selects them. Each command is fixed in an allowlist;
 arbitrary shell commands are not accepted. All ADB command outputs are
 unchecked by default, and sensitive personal-data commands remain explicitly
-opt-in. Android may deny individual commands; the resulting output folder
+opt-in. A bug report and an available Bluetooth HCI snoop log require separate
+confirmation because they may contain personal or communications metadata.
+`Device_Properties.txt` is a full `getprop` dump; the complete third-party
+application list is included only when that output is selected. Download and
+Documents are not searched unless the examiner opts in, and only selected
+matching exports are pulled. Android may deny individual commands; the output
 records failures instead of claiming those data were acquired.
 
-For boAt Crest (`com.coveiot.android.boat`) and Da Fit
-(`com.crrepa.band.dafit`), the adapter inventories installed third-party
-packages and attempts to copy files from the corresponding public
-`/sdcard/Android/data/<package>` directory. Access varies by Android version
-and vendor. Non-rooted ADB cannot read the apps' private
+The adapter records device model, OS/SDK, trust/lock/root status, and detected
+companion-app version/debuggable details. It lists each detected companion
+app's public `/sdcard/Android/data/<package>` and
+`/sdcard/Android/media/<package>` paths before attempting any supported pull;
+listing outputs and failures are retained as evidence. For boAt Crest
+(`com.coveiot.android.boat`) and Da Fit (`com.crrepa.band.dafit`), it attempts
+to copy accessible public files. `run-as` is used only for a package reported
+as debuggable, and only as a read-only access preflight; it does not enumerate
+or copy private files. Health Connect permission information is recorded when
+available, but the private Health Connect datastore is not read by this ADB
+workflow. Access varies by Android version and vendor. Non-rooted ADB cannot
+read the apps' private
 `/data/user/0/<package>` databases; the adapter does not bypass that boundary.
 The examiner chooses a destination folder. Acquired files are copied there into
 a `WearableParser_LiveEvidence_<id>` folder and also preserved under the
-selected case's `intake` folder for custody and analysis.
+selected case's `intake` folder for custody and analysis. Each package has a
+canonical manifest with per-file method, source path, size, host/device hashes
+and device mtime where available. The package inventory SHA-256 is computed
+from the sorted relative paths, byte counts, and intake file hashes; it is an
+inventory digest, not a hash of concatenated package bytes. The manifest's
+SHA-256 is stored outside the manifest in the hash-chained case ledger. The
+per-acquisition audit log is linked and rehashed there as well. The desktop app
+rechecks the manifest, audit log, package inventory, and evidence files before
+analysis and again before report generation, recording hash checkpoints and
+refusing analysis on integrity failures. The browser helper stores the same
+acquisition sidecars and custody links, and the browser engine performs the
+same integrity checks before analysis and report generation.
 
-The usual report pipeline still identifies and triages the acquired TXT/JSON
-outputs; it does not infer wearable health metrics from system logs or
-notifications. Supported structured vendor exports continue through their
-existing format-specific parsers.
+HTML and PDF reports begin with a custody summary based on the stored case
+ledger and acquisition manifests. Live-acquisition evidence adds a device
+summary and a human-data coverage matrix; ordinary uploaded evidence does not
+show those sections. Coverage distinguishes parsed data, present-but-unparsed
+files, searched locations with no matching data, inaccessible locations,
+unselected searches, and command errors. Device details and collection options
+are limited to recorded values; missing values are not treated as verified.
+
+The shared parser in both the desktop and browser engines identifies comma-
+and tab-delimited exports by their content, including files nested in archives,
+and routes them through the existing timestamp/metric mappings. Recognized
+`HwBleLog` text is parsed only for paired Android bond-state transitions
+(10=none, 11=bonding, 12=bonded). These are device/pairing metadata, not health
+measurements; original timestamps are retained, and timestamps without an
+explicit offset are treated as device-local without inferring a timezone. The
+parser does not attach a device name or address from unrelated log text. Other
+TXT/JSON outputs continue through the existing format-specific parsers and do
+not become health metrics merely because they contain logs or metadata.
 
 ## Optional dependencies and licensing
 

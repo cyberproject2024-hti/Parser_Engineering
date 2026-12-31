@@ -27,8 +27,10 @@ The system implements the following case-based workflow:
 4. **Findings and reporting:** The engine derives bounded summaries and
    findings from extracted measurements and produces case outputs, including
    CSV and JSON data and HTML and PDF reports. Reports include case and
-   analysis parameters, evidence references, and a summary of integrity
-   checks.
+   analysis parameters, evidence references, and a chain-of-custody summary.
+   Reports for live-acquisition evidence also include a manifest-driven device
+   summary and human-data coverage matrix; uploaded-file reports retain the
+   existing report sections without those live-only additions.
 5. **Custody verification:** Case actions and generated artifacts are recorded
    in a timestamped JSONL custody ledger with hash-linked entries. The
    application can verify the chain and create a local demonstration anchor.
@@ -45,8 +47,10 @@ application performs case analysis locally.
 ### Live acquisition boundary
 
 Live acquisition is an optional, separate workflow. The Android adapter is
-limited to read-only device inspection and user-selected public exports; it
-does not escalate privileges or collect app-private health databases. The iOS
+limited to read-only device inspection and user-selected public exports; each
+acquisition records a provenance manifest, source and host hashes, and a
+hash-linked command/file audit. It does not escalate privileges or collect
+app-private health databases. The iOS
 adapter uses an encrypted logical backup only when encryption is already
 enabled; it does not change device settings or bypass trust/passcodes.
 Direct-watch extraction and several rooted, jailbroken, or proprietary routes
